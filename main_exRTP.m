@@ -1,11 +1,12 @@
-% Georg Schildbach, 20/Dec/2025
-% Contingency Model-based Control (CMC) --- Randomized Target Point Example
+% Georg Schildbach, 02/May/2026
+% Contingency Model-based Control (CMC)
+% Randomized Target Point Example
 % --------------------------------------------------------------------------------------------------
 % Main file, uses: quadcon.m
 % --------------------------------------------------------------------------------------------------
 % MIT License
 %
-% Copyright (c) 2025 Georg Schildbach
+% Copyright (c) 2026 Georg Schildbach
 % 
 % Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
 % associated documentation files (the "Software"), to deal in the Software without restriction, 
@@ -30,62 +31,76 @@ close all
 
 % 1) Initialization --------------------------------------------------------------------------------
 
-% 1.1) Basic setup
+% 1.1) Load previous data
 
-M = 5;     % number of agents
-rho = 2;   % size (diameter) of each agent [m]
-D = 20;    % size (diameter) of the initial configuration [m]
-T = 20;    % simulation time [s]
-TR = 1;    % number of target state sets
+if 1 % load example data from file
+    load("RTPdata.mat")
+else
 
-% 1.2) MPC
+% 1.2) Basic setup
 
-dt = 0.2;    % sampling time [s]
-N = 12;      % prediction horizon
-vmax = 3;    % maximum total speed [m/s]
-amax = 3;    % maximum total acceleration [m/s^2]
-R = 1;       % input weight
-S = 20;      % final state weight (position)
-Q = 2;       % final state weight (velocity)
+    M = 5;     % number of agents
+    rho = 2;   % size (diameter) of each agent [m]
+    D = 20;    % size (diameter) of the initial configuration [m]
+    T = 10;    % simulation time per target state [s]
+    TR = 4;    % number of target state sets
 
-% 1.3) Initial states
+% 1.3) MPC
 
-X0 = zeros(4,1,M); % initial conditions
-dmin = 0;
-while dmin < 2*rho
-    for m = 1:1:M
-        X0(1,1,m) = D*rand(1) - D/2;  % x coordinate
-        X0(2,1,m) = D*rand(1) - D/2;  % y coordinate
-        X0(3,1,m) = 0;                % x velocity
-        X0(4,1,m) = 0;                % y velocity
-    end
-    dmin = norm(X0(1:2,1,2)-X0(1:2,1,1),2);
-    for m = 1:1:M
-        for j = 1:1:m-1
-            dmin = min([dmin;norm(X0(1:2,1,m)-X0(1:2,1,j),2)]);
+    dt = 0.2;    % sampling time [s]
+    N = 12;      % prediction horizon
+    vmax = 3;    % maximum total speed [m/s]
+    amax = 3;    % maximum total acceleration [m/s^2]
+    R = 1;       % input weight
+    S = 20;      % final state weight (position)
+    Q = 2;       % final state weight (velocity)
+
+% 1.4) Initial states
+
+    X0 = zeros(4,1,M); % initial conditions
+    dmin = 0;
+    while dmin < 2*rho
+        for m = 1:1:M
+            X0(1,1,m) = D*rand(1) - D/2;  % x coordinate
+            X0(2,1,m) = D*rand(1) - D/2;  % y coordinate
+            X0(3,1,m) = 0;                % x velocity
+            X0(4,1,m) = 0;                % y velocity
+        end
+        dmin = norm(X0(1:2,1,2)-X0(1:2,1,1),2);
+        for m = 1:1:M
+            for j = 1:1:m-1
+                dmin = min([dmin;norm(X0(1:2,1,m)-X0(1:2,1,j),2)]);
+            end
         end
     end
-end
+    
+    clear dmin
 
-clear dmin
+% 1.5) Target states
 
-% 1.4) Target states
-
-Tgt = zeros(4,TR,M);  % target states
-for tr = 1:1:TR       % set of target states
-    for m = 1:1:M
-        Tgt(1,tr,m) = (D-rho)*rand(1) - (D-rho)/2;  % x coordinate
-        Tgt(2,tr,m) = (D-rho)*rand(1) - (D-rho)/2;  % y coordinate
-        Tgt(3,tr,m) = 0;                            % x velocity
-        Tgt(4,tr,m) = 0;                            % y velocity
+    Tgt = zeros(4,TR,M);  % target states
+    for tr = 1:1:TR       % set of target states
+        for m = 1:1:M
+            Tgt(1,tr,m) = (D-rho)*rand(1) - (D-rho)/2;  % x coordinate
+            Tgt(2,tr,m) = (D-rho)*rand(1) - (D-rho)/2;  % y coordinate
+            Tgt(3,tr,m) = 0;                            % x velocity
+            Tgt(4,tr,m) = 0;                            % y velocity
+        end
     end
+
+% 1.6) Solver options
+
+    options = optimoptions('fmincon','Display','off','MaxFunctionEvaluations',10000,'MaxIterations',1000);
+
+% 1.7) Save example data to file
+
+    save("RTPdata.mat")
+
 end
-
-% 1.5) Solver options
-
-options = optimoptions('fmincon','Display','off','MaxFunctionEvaluations',10000,'MaxIterations',1000);
 
 % 2) Initialization --------------------------------------------------------------------------------
+
+% decision vector: [U; X; X_tilde], dimensions (2*N + 4*N + 2*N)
 
 A = [1 0 dt 0; 0 1 0 dt; 0 0 1 0; 0 0 0 1];
 B = [dt^2/2 0; 0 dt^2/2; dt 0; 0 dt];
@@ -93,8 +108,6 @@ Nmax = ceil(vmax/amax/dt); % maximum contingency horizon
 if Nmax > N
     error('Prediction horizon must be longer than the maximum stopping distance!')
 end
-
-% decision vector: [U; X; X_tilde], dimensions (2*N + 4*N + 2*N)
 
 % 2.1) Cost function
 
@@ -157,7 +170,7 @@ end
 
 % 2.4) Collision avoidance constraints
 
-Ain = zeros((M-1)*N,8*N);
+Ain = zeros((M-1)*N,8*N);  % for the contingency states
 bin = zeros((M-1)*N,1);
 
 % 3) Simulation ------------------------------------------------------------------------------------
@@ -423,7 +436,7 @@ end
 
 % 4.3) Compute Mutual Distances
 
-Dist = zeros(M*(M-1)/2,floor(T/dt)+1);
+Dist = zeros(M*(M-1)/2,1+floor(TR*T/dt));
 
 k = 0;
 for m = 1:M
